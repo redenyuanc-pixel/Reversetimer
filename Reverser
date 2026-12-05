@@ -1,0 +1,379 @@
+-- Roclothes Curvy Body + Physics Avatar Editor (Client-Sided) - Lua/Luau only
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local copy = setclipboard or toclipboard or (syn and syn.setclipboard) or (fluxus and fluxus.setclipboard)
+
+local function getChar()
+    local c = player.Character or player.CharacterAdded:Wait()
+    repeat task.wait() until c:FindFirstChild("Humanoid")
+    return c
+end
+local char = getChar()
+local humanoid = char:WaitForChild("Humanoid")
+local torso = char:WaitForChild("Torso")
+
+-- ===================== CURVY BODY =====================
+local curvy = false
+local function makeCurvy()
+    if curvy then return end
+    curvy = true
+    local function reshape(p, target, config)
+        if not p then return end
+        if p:IsA("MeshPart") then p.MeshScale = Vector3.new(config.msx, config.msy, config.msz)
+        else p.Size = target end
+    end
+    reshape(char:FindFirstChild("Left Leg"),  Vector3.new(1.15, 2, 1.3),  {msx=1.15,msy=1,msz=1.3})
+    reshape(char:FindFirstChild("Right Leg"), Vector3.new(1.15, 2, 1.3),  {msx=1.15,msy=1,msz=1.3})
+    reshape(char:FindFirstChild("Left Arm"),  Vector3.new(0.9,  2, 0.9),  {msx=0.9, msy=1, msz=0.9})
+    reshape(char:FindFirstChild("Right Arm"), Vector3.new(0.9,  2, 0.9),  {msx=0.9, msy=1, msz=0.9})
+    local ts = torso
+    local tx = ts.Size.X; local ty = ts.Size.Y; local tz = ts.Size.Z
+    if ts:IsA("MeshPart") then ts.MeshScale = Vector3.new(1.15, 1, 1.2)
+    else ts.Size = Vector3.new(tx * 1.15, ty, tz * 1.2) end
+end
+
+-- ===================== PHYSICS BODY =====================
+local volumes = {}
+local constraints = {}
+local bodySettings = { Breasts=0, Butt=0, Bounce=0.6, Size=1 }
+
+local function clearVolumes()
+    for _, v in pairs(volumes) do
+        if v and v.Parent then
+            for _, c in pairs(constraints) do if c and c.Parent then c:Destroy() end end
+            v:Destroy()
+        end
+    end
+    volumes = {}
+    constraints = {}
+end
+
+local function makeVolume(slot, offset, name)
+    if volumes[slot] then volumes[slot]:Destroy() end
+    local baseAtt = Instance.new("Attachment")
+    baseAtt.Name = slot.."_Anchor"
+    baseAtt.Position = offset
+    baseAtt.Parent = torso
+    local v = Instance.new("Part")
+    v.Name = name
+    v.Anchored = false
+    v.CanCollide = false
+    v.Massless = false
+    v.Material = Enum.Material.SmoothPlastic
+    v.Color = torso.Color
+    v.Transparency = 0.1
+    v.Size = Vector3.new(1,1,1)
+    v.Parent = char
+    v.CFrame = torso.CFrame * CFrame.new(offset)
+    local att = Instance.new("Attachment")
+    att.Name = "Attach"
+    att.Position = Vector3.new(0,0,0)
+    att.Parent = v
+    local ball = Instance.new("BallSocketConstraint")
+    ball.Attachment0 = baseAtt
+    ball.Attachment1 = att
+    ball.LimitsEnabled = true
+    ball.TwistLimitsEnabled = true
+    ball.UpperAngle = 25
+    ball.Parent = v
+    local spring = Instance.new("SpringConstraint")
+    spring.Attachment0 = baseAtt
+    spring.Attachment1 = att
+    spring.Damping = 0.6
+    spring.Stiffness = 12
+    spring.FreeLength = 0
+    spring.LimitsEnabled = true
+    spring.MinLength = 0
+    spring.MaxLength = 1.2
+    spring.Parent = v
+    table.insert(constraints, ball)
+    table.insert(constraints, spring)
+    volumes[slot] = v
+    return v
+end
+
+local function applyBody()
+    makeCurvy()
+    local bs = bodySettings.Breasts
+    if bs > 0 then
+        local L = makeVolume("BreastL", Vector3.new(-0.62, 0.6, -0.45), "Breast_L")
+        local R = makeVolume("BreastR", Vector3.new( 0.62, 0.6, -0.45), "Breast_R")
+        local s = (0.5 + bs * 0.25) * bodySettings.Size
+        L.Size = Vector3.new(s, s, s * 0.8)
+        R.Size = Vector3.new(s, s, s * 0.8)
+        L.Transparency = math.clamp(0.25 - bs * 0.05, 0, 0.25)
+        R.Transparency = L.Transparency
+    else
+        if volumes.BreastL then volumes.BreastL:Destroy(); volumes.BreastL=nil end
+        if volumes.BreastR then volumes.BreastR:Destroy(); volumes.BreastR=nil end
+    end
+    local bu = bodySettings.Butt
+    if bu > 0 then
+        local B = makeVolume("Butt", Vector3.new(0, -0.55, 0.6), "Butt")
+        local s = (0.7 + bu * 0.3) * bodySettings.Size
+        B.Size = Vector3.new(s, s * 1.25, s)
+        B.Transparency = math.clamp(0.25 - bu * 0.05, 0, 0.25)
+    else
+        if volumes.Butt then volumes.Butt:Destroy(); volumes.Butt=nil end
+    end
+    for _, c in pairs(constraints) do
+        if c:IsA("SpringConstraint") then
+            c.Stiffness = 6 + bodySettings.Bounce * 14
+            c.Damping = 0.4 + bodySettings.Bounce * 0.4
+        end
+    end
+end
+
+-- ===================== OUTFIT HELPERS =====================
+local function ensureShirt()
+    local s = char:FindFirstChildOfClass("Shirt")
+    if not s then s=Instance.new("Shirt"); s.Parent=char end
+    return s
+end
+local function ensurePants()
+    local p = char:FindFirstChildOfClass("Pants")
+    if not p then p=Instance.new("Pants"); p.Parent=char end
+    return p
+end
+local function setColor(pn, color)
+    local part = char:FindFirstChild(pn)
+    if part then part.Color = color end
+    for _,v in pairs(volumes) do if v then v.Color = color end end
+    local bc = char:FindFirstChildOfClass("BodyColors")
+    local f = {Head="HeadColor3",Torso="TorsoColor3",["Left Arm"]="LeftArmColor3",["Right Arm"]="RightArmColor3",["Left Leg"]="LeftLegColor3",["Right Leg"]="RightLegColor3"}[pn]
+    if bc and f then pcall(function() bc[f]=color end) end
+end
+
+-- ===================== BUNDLE EXPORT =====================
+local function rgb(c)
+    return string.format("Color3.fromRGB(%d,%d,%d)", math.floor(c.R*255+.5),math.floor(c.G*255+.5),math.floor(c.B*255+.5))
+end
+local function currentAccs()
+    local d = humanoid:GetAppliedDescription()
+    local a = {}
+    for _,p in ipairs({"HatAccessory","HairAccessory","FaceAccessory","ShouldersAccessory","NeckAccessory","FrontAccessory","BackAccessory","WaistAccessory"}) do
+        local ok,v = pcall(function() return d[p] end)
+        if ok and typeof(v)=="string" then for id in v:gmatch("%d+") do table.insert(a,tonumber(id)) end end
+    end
+    for _,x in ipairs(char:GetChildren()) do
+        if x:IsA("Accessory") and x.Handle then
+            local m = x:FindFirstChild("AccessoryHandle") or x.Handle:FindFirstChild("Mesh")
+            local mid = m and m.MeshId or ""
+            local id = mid:match("asset://(%d+)") or mid:match("rbxassetid://(%d+)")
+            if id then table.insert(a,tonumber(id)) end
+        end
+    end
+    return a
+end
+local function gen(name)
+    local bc = char:FindFirstChildOfClass("BodyColors")
+    local out, push = {}, function(s) table.insert(out,s) end
+    push('["'..(name or "MyBundle")..'"] = {')
+    push('\t["Body Color"] = {')
+    for f,pn in pairs({HeadColor3="Head",LeftArmColor3="Left Arm",RightArmColor3="Right Arm",LeftLegColor3="Left Leg",RightLegColor3="Right Leg",TorsoColor3="Torso"}) do
+        local p = char:FindFirstChild(pn)
+        local c = (p and p.Color) or (bc and bc[f]) or Color3.fromRGB(230,200,180)
+        push(string.format('\t\t["%s"] = %s,',f,rgb(c)))
+    end
+    push('\t},')
+    push('\t["Accessory"] = {')
+    for _,id in ipairs(currentAccs()) do push('\t\t'..id..',') end
+    push('\t},')
+    push('\t["TailAccessory"] = nil,')
+    local sh = char:FindFirstChildOfClass("Shirt") and (char:FindFirstChildOfClass("Shirt").ShirtTemplate:match("rbxassetid://(%d+)"))
+    local pa = char:FindFirstChildOfClass("Pants") and (char:FindFirstChildOfClass("Pants").PantsTemplate:match("rbxassetid://(%d+)"))
+    push('\t["Clothes"] = {')
+    push('\t\t["Shirt"] = '..tostring(sh)..',')
+    push('\t\t["Pants"] = '..tostring(pa)..',')
+    push('\t},')
+    push('\t["Clothing"] = {')
+    for _,c in ipairs({"Roblox Breasts Clothing","Roblox Shirt","Roblox Butt Shirt","Roblox Pants"}) do push('\t\t"'..c..'",') end
+    push('\t},')
+    push('\t["Preset"] = {')
+    push('\t\tBreastsScale = '..tostring(bodySettings.Breasts)..',')
+    push('\t\tButtsScale = '..tostring(bodySettings.Butt)..',')
+    push('\t\tBodySize = '..tostring(bodySettings.Size)..',')
+    push('\t\tBounce = '..tostring(bodySettings.Bounce)..',')
+    push('\t\tTone = "Base", Face = false,')
+    push('\t},')
+    push('}')
+    return table.concat(out,"\n")
+end
+
+-- ===================== GUI =====================
+local gui = Instance.new("ScreenGui")
+gui.Name = "RoclothesCurvyEditor"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+local bg = Instance.new("Frame")
+bg.Size = UDim2.fromOffset(420, 540)
+bg.Position = UDim2.new(0.5,-210,0.5,-270)
+bg.BackgroundColor3 = Color3.fromRGB(28,28,38)
+bg.BorderSizePixel = 0
+bg.Active = true
+bg.Parent = gui
+local dragging,startPos,dragInput
+bg.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then dragging=true;startPos=i.Position end end)
+bg.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false end end)
+bg.InputChanged:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseMovement then dragInput=i end end)
+UIS.InputChanged:Connect(function(i)
+    if i==dragInput and dragging then
+        local d=i.Position-startPos
+        bg.Position=UDim2.new(bg.Position.X.Scale,bg.Position.X.Offset+d.X,bg.Position.Y.Scale,bg.Position.Y.Offset+d.Y)
+    end
+end)
+local function txt(s,pos,h,parent)
+    local l=Instance.new("TextLabel"); l.Size=UDim2.new(1,-20,0,h); l.Position=pos; l.BackgroundTransparency=1
+    l.Text=s; l.TextColor3=Color3.fromRGB(255,255,255); l.TextScaled=true; l.Font=Enum.Font.Gotham; l.TextXAlignment=Enum.TextXAlignment.Left
+    l.Parent=parent or bg; return l
+end
+local function box(pos,h,ph,parent)
+    local b=Instance.new("TextBox"); b.Size=UDim2.new(1,-20,0,h); b.Position=pos; b.BackgroundColor3=Color3.fromRGB(55,55,72)
+    b.BorderSizePixel=0; b.PlaceholderText=ph; b.Text=""; b.TextColor3=Color3.fromRGB(255,255,255); b.TextScaled=true
+    b.ClearTextOnFocus=true; b.Font=Enum.Font.Gotham; b.Parent=parent or bg; return b
+end
+local function btn(pos,w,s,color,parent)
+    local b=Instance.new("TextButton"); b.Size=UDim2.fromOffset(w,28); b.Position=pos; b.BackgroundColor3=color; b.BorderSizePixel=0
+    b.Text=s; b.TextColor3=Color3.fromRGB(255,255,255); b.TextScaled=true; b.Font=Enum.Font.GothamBold; b.Parent=parent or bg
+    return b
+end
+local function makeSlider(holder, y, key, disp, max)
+    txt(disp, UDim2.new(0,0,0,y), 16, holder)
+    local val = txt(string.format("%.2f", bodySettings[key]), UDim2.new(0,220,0,y), 16, holder)
+    val.TextXAlignment = Enum.TextXAlignment.Right
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1,-80,0,14); track.Position = UDim2.new(0,0,0,y+16)
+    track.BackgroundColor3 = Color3.fromRGB(70,70,90); track.BorderSizePixel = 0; track.Parent = holder
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0,0,1,0); fill.BackgroundColor3 = Color3.fromRGB(90,160,255); fill.BorderSizePixel=0
+    fill.Parent = track
+    local knob = Instance.new("TextButton")
+    knob.Size = UDim2.fromOffset(16,16); knob.BackgroundColor3 = Color3.fromRGB(255,255,255); knob.BorderSizePixel=0
+    knob.Text = ""; knob.Parent = track
+    local function setVal(px)
+        local maxPx = math.max(1, track.AbsoluteSize.X - 16)
+        local frac = math.clamp((px - 8) / maxPx, 0, 1)
+        bodySettings[key] = frac * max
+        val.Text = string.format("%.2f", bodySettings[key])
+        knob.Position = UDim2.fromOffset(frac * maxPx, 0)
+        fill.Size = UDim2.fromScale(frac, 1)
+        applyBody()
+    end
+    knob.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            local startX = i.Position.X
+            local conn; conn = UIS.InputChanged:Connect(function(m)
+                if m.UserInputType == Enum.UserInputType.MouseMovement then
+                    local rel = m.Position.X - startX
+                    setVal(knob.AbsolutePosition.X + rel - track.AbsolutePosition.X)
+                end
+            end)
+            local rel2 = UIS.InputEnded:Connect(function(e)
+                if e.UserInputType == Enum.UserInputType.MouseButton1 or e.UserInputType == Enum.UserInputType.Touch then
+                    conn:Disconnect(); rel2:Disconnect()
+                end
+            end)
+        end
+    end)
+    task.defer(function()
+        if track.AbsoluteSize.X > 0 then
+            local maxPx = math.max(1, track.AbsoluteSize.X - 16)
+            setVal(bodySettings[key] / max * maxPx + 8)
+        end
+    end)
+    return track
+end
+local title = txt("Roclothes Curvy Body Editor", UDim2.new(0,10,0,4), 24); title.Font=Enum.Font.GothamBold
+local sub = txt("Client-sided | Curvy + Physics body", UDim2.new(0,10,0,28), 15); sub.TextColor3=Color3.fromRGB(170,170,200)
+btn(UDim2.new(1,-30,0,2),26,"X",Color3.fromRGB(200,60,60)).MouseButton1Click:Connect(function() gui:Destroy() end)
+local page = Instance.new("Frame")
+page.Size = UDim2.new(1,-20,0,420); page.Position = UDim2.new(0,10,0,55)
+page.BackgroundColor3 = Color3.fromRGB(38,38,50); page.BorderSizePixel=0; page.Parent=bg
+local function makeTab(x,name,color,build)
+    local b = btn(UDim2.new(0,x,0,3),100,name,color)
+    b.MouseButton1Click:Connect(function()
+        for _,c in ipairs(page:GetChildren()) do c.Visible=false end
+        build()
+    end)
+end
+local function buildOutfit()
+    local holder = Instance.new("Frame"); holder.Size=UDim2.new(1,0,1,0); holder.BackgroundTransparency=1; holder.Parent=page
+    local y=10
+    local nameBox = box(UDim2.new(0,0,0,y),26,"Bundle Name",holder); y=y+34
+    txt("Add Accessory (asset ID):",UDim2.new(0,0,0,y),16,holder)
+    local accBox = box(UDim2.new(0,0,0,y+16),24,"Accessory ID",holder)
+    btn(UDim2.new(0,250,0,y+16),110,"Add",Color3.fromRGB(70,130,255),holder).MouseButton1Click:Connect(function()
+        local id=tonumber(accBox.Text:match("%d+"))
+        if id then local ok,o=pcall(function() return game:GetObjects("rbxassetid://"..id)[1] end)
+            if ok and o then o:Clone().Parent=char; sub.Text="Accessory added: "..id else sub.Text="Failed to add accessory" end
+        else sub.Text="Invalid ID" end
+    end); y=y+50
+    txt("Shirt ID:",UDim2.new(0,0,0,y),16,holder)
+    local shBox = box(UDim2.new(0,0,0,y+16),24,"Shirt asset ID",holder)
+    btn(UDim2.new(0,250,0,y+16),110,"Set",Color3.fromRGB(70,200,130),holder).MouseButton1Click:Connect(function()
+        local id=tonumber(shBox.Text:match("%d+")); if id then ensureShirt().ShirtTemplate="rbxassetid://"..id; sub.Text="Shirt set" else sub.Text="Invalid" end
+    end); y=y+50
+    txt("Pants ID:",UDim2.new(0,0,0,y),16,holder)
+    local paBox = box(UDim2.new(0,0,0,y+16),24,"Pants asset ID",holder)
+    btn(UDim2.new(0,250,0,y+16),110,"Set",Color3.fromRGB(200,120,70),holder).MouseButton1Click:Connect(function()
+        local id=tonumber(paBox.Text:match("%d+")); if id then ensurePants().PantsTemplate="rbxassetid://"..id; sub.Text="Pants set" else sub.Text="Invalid" end
+    end); y=y+50
+    txt("Skin part:",UDim2.new(0,0,0,y),16,holder)
+    local partBox = box(UDim2.new(0,0,0,y+16),24,"Head / Torso / Left Arm / etc",holder); y=y+44
+    local sw={Color3.fromRGB(255,224,189),Color3.fromRGB(230,200,180),Color3.fromRGB(213,174,146),Color3.fromRGB(165,120,90),Color3.fromRGB(120,80,55),Color3.fromRGB(80,50,35),Color3.fromRGB(255,0,0),Color3.fromRGB(0,255,0),Color3.fromRGB(0,0,255)}
+    local sx=0
+    for _,c in ipairs(sw) do
+        local b=btn(UDim2.new(0,sx,0,y+16),26,"",c,holder); b.Text=""
+        b.MouseButton1Click:Connect(function()
+            local pn=partBox.Text
+            local map={["left arm"]="Left Arm",["right arm"]="Right Arm",["left leg"]="Left Leg",["right leg"]="Right Leg"}
+            local t=map[pn:lower()] or (pn~="" and pn) or "Torso"
+            setColor(t,c); sub.Text="Color -> "..t
+        end)
+        sx=sx+27
+    end
+    y=y+52
+    local copyBtn=btn(UDim2.new(0,0,0,y),190,"Copy Bundle",Color3.fromRGB(70,130,255),holder)
+    local saveBtn=btn(UDim2.new(0,200,0,y),180,"Save to File",Color3.fromRGB(255,140,60),holder)
+    local st=txt("",UDim2.new(0,0,0,y+32),16,holder); st.TextColor3=Color3.fromRGB(180,255,180)
+    copyBtn.MouseButton1Click:Connect(function()
+        local r=gen(nameBox.Text); print(r)
+        if copy then local ok=pcall(copy,r); st.Text=ok and "Copied!" or "Copy failed." else st.Text="Clipboard unsupported - save instead" end
+    end)
+    saveBtn.MouseButton1Click:Connect(function()
+        local r=gen(nameBox.Text)
+        local fn="RoclothesBundle_"..player.UserId..".txt"
+        local saved=false
+        if writefile and isfile then local ok=pcall(function() writefile(fn,r) end); if ok then st.Text="Saved: "..fn; saved=true end end
+        if not saved then local v=Instance.new("StringValue"); v.Name="BundleData"; v.Value=r; v.Parent=workspace; st.Text="Saved to workspace > BundleData" end
+    end)
+    holder.Visible=true
+end
+local function buildBody()
+    local holder=Instance.new("Frame"); holder.Size=UDim2.new(1,0,1,0); holder.BackgroundTransparency=1; holder.Parent=page
+    local y=8
+    makeSlider(holder, y, "Breasts", "Breasts", 3); y=y+38
+    makeSlider(holder, y, "Butt", "Butt", 3); y=y+38
+    makeSlider(holder, y, "Size", "Body Size", 2); y=y+38
+    makeSlider(holder, y, "Bounce", "Physics Bounce", 1); y=y+38
+    local reset=btn(UDim2.new(0,0,0,y),200,"Reset Body",Color3.fromRGB(200,60,60),holder)
+    reset.MouseButton1Click:Connect(function()
+        clearVolumes()
+        bodySettings.Breasts=0; bodySettings.Butt=0; bodySettings.Size=1; bodySettings.Bounce=0.6
+        local function rs(p,s)
+            if p and p:IsA("MeshPart") then p.MeshScale=Vector3.new(1,1,1)
+            elseif p then p.Size=s end
+        end
+        rs(char:FindFirstChild("Left Leg"),Vector3.new(1,2,1)); rs(char:FindFirstChild("Right Leg"),Vector3.new(1,2,1))
+        rs(char:FindFirstChild("Left Arm"),Vector3.new(1,2,1)); rs(char:FindFirstChild("Right Arm"),Vector3.new(1,2,1))
+        rs(torso,Vector3.new(2,2,1))
+        curvy=false
+    end)
+    holder.Visible=true
+end
+makeTab(0,"Outfit",Color3.fromRGB(70,130,255),buildOutfit)
+makeTab(104,"Body",Color3.fromRGB(255,140,60),buildBody)
+buildOutfit()
+applyBody()
+print("Roclothes Curvy Body Editor loaded. Client-sided only. Lua/Luau, no Python.")
